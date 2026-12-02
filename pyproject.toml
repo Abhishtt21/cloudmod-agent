@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cloudmod-agent"
+version = "0.1.0"
+description = "A sandboxed AI agent that modernizes cloud infrastructure code and opens validated pull requests."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Abhisht" }]
+keywords = ["ai-agent", "terraform", "cloudformation", "kubernetes", "cloud-migration", "llm"]
+dependencies = []  # stdlib only, on purpose: zero-cost, zero-install core
+
+[project.scripts]
+cloudmod = "cloudmod.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["cloudmod*"]
