@@ -19,6 +19,9 @@ cloudmod = "cloudmod.cli:main"
 [tool.setuptools.packages.find]
 include = ["cloudmod*"]
 
+[tool.setuptools.package-data]
+cloudmod = ["_demo/*.md", "_demo/terraform/*.tf"]
+
 # PEP 8: 79-char lines, enforced by black (formatting) and ruff (linting).
 [tool.black]
 line-length = 79
