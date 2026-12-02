@@ -1,7 +1,9 @@
 """Turn a validated agent run into a GitHub pull request.
 
-The user's checkout is never modified: changes are applied in a temporary
-`git worktree` on a new branch, committed, pushed, and the PR is opened through
+The user's checkout is never modified: changes are applied in a
+temporary
+`git worktree` on a new branch, committed, pushed, and the PR is opened
+through
 the GitHub REST API (GITHUB_TOKEN) or the `gh` CLI if it's installed.
 """
 
@@ -35,9 +37,13 @@ class PullRequest:
 
 
 def _git(repo: Path, *args: str, check: bool = True) -> str:
-    proc = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True)
+    proc = subprocess.run(
+        ["git", "-C", str(repo), *args], capture_output=True, text=True
+    )
     if check and proc.returncode != 0:
-        raise GitHubError(f"git {' '.join(args)} failed: {proc.stderr.strip()}")
+        raise GitHubError(
+            f"git {' '.join(args)} failed: {proc.stderr.strip()}"
+        )
     return proc.stdout.strip()
 
 
@@ -69,16 +75,21 @@ def pr_body(task: Task, result: AgentResult, model: str) -> str:
 | Task | `{task.name}` |
 | Model | `{model}` |
 | Agent steps | {result.steps} |
-| Tokens (prompt / completion) | {result.prompt_tokens:,} / {result.completion_tokens:,} |
+| Tokens (prompt / completion) | {result.prompt_tokens:,} /
+{result.completion_tokens:,} |
 
 </details>
 
-_Opened by [cloudmod-agent](https://github.com/Abhishtt21/cloudmod-agent). Review before merging._
+_Opened by
+[cloudmod-agent](https://github.com/Abhishtt21/cloudmod-agent). Review
+before merging._
 """
 
 
-def apply_workspace(workspace: Path, target: Path, changed_files: list[str]) -> None:
-    """Copy changed files from the workspace into target; delete removed ones."""
+def apply_workspace(
+    workspace: Path, target: Path, changed_files: list[str]
+) -> None:
+    """Copy changed files into target and delete removed ones."""
     for rel in changed_files:
         src, dst = workspace / rel, target / rel
         if src.exists():
@@ -115,17 +126,45 @@ def open_pull_request(
         url = None
         if push:
             _git(worktree, "push", "-q", "-u", "origin", branch)
-            owner, name = parse_github_remote(_git(repo, "remote", "get-url", "origin"))
-            url = _create_pr(owner, name, branch, base, task.title, pr_body(task, result, model), draft, worktree)
+            owner, name = parse_github_remote(
+                _git(repo, "remote", "get-url", "origin")
+            )
+            url = _create_pr(
+                owner,
+                name,
+                branch,
+                base,
+                task.title,
+                pr_body(task, result, model),
+                draft,
+                worktree,
+            )
         return PullRequest(branch=branch, url=url, commit=commit)
     finally:
         _git(repo, "worktree", "remove", "--force", str(worktree), check=False)
 
 
-def _create_pr(owner: str, repo: str, head: str, base: str, title: str, body: str, draft: bool, cwd: Path) -> str:
+def _create_pr(
+    owner: str,
+    repo: str,
+    head: str,
+    base: str,
+    title: str,
+    body: str,
+    draft: bool,
+    cwd: Path,
+) -> str:
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
     if token:
-        payload = json.dumps({"title": title, "head": head, "base": base, "body": body, "draft": draft}).encode()
+        payload = json.dumps(
+            {
+                "title": title,
+                "head": head,
+                "base": base,
+                "body": body,
+                "draft": draft,
+            }
+        ).encode()
         req = urllib.request.Request(
             f"https://api.github.com/repos/{owner}/{repo}/pulls",
             data=payload,
@@ -141,13 +180,31 @@ def _create_pr(owner: str, repo: str, head: str, base: str, title: str, body: st
             with urllib.request.urlopen(req, timeout=60) as resp:
                 return json.loads(resp.read())["html_url"]
         except urllib.error.HTTPError as exc:
-            raise GitHubError(f"GitHub API {exc.code}: {exc.read().decode(errors='replace')[:400]}") from exc
+            raise GitHubError(
+                f"GitHub API {exc.code}: "
+                f"{exc.read().decode(errors='replace')[:400]}"
+            ) from exc
     if shutil.which("gh"):
-        args = ["gh", "pr", "create", "--head", head, "--base", base, "--title", title, "--body", body]
+        args = [
+            "gh",
+            "pr",
+            "create",
+            "--head",
+            head,
+            "--base",
+            base,
+            "--title",
+            title,
+            "--body",
+            body,
+        ]
         if draft:
             args.append("--draft")
         proc = subprocess.run(args, cwd=cwd, capture_output=True, text=True)
         if proc.returncode != 0:
             raise GitHubError(f"gh pr create failed: {proc.stderr.strip()}")
         return proc.stdout.strip().splitlines()[-1]
-    raise GitHubError(f"Branch '{head}' pushed, but set GITHUB_TOKEN or install gh to open the PR.")
+    raise GitHubError(
+        f"Branch '{head}' pushed, but set GITHUB_TOKEN or install gh to "
+        "open the PR."
+    )

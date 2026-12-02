@@ -1,12 +1,17 @@
 """Isolated workspaces for the agent.
 
-The agent never touches the source repo directly. Each run copies the repo into
-a fresh workspace and every file operation and command is confined to it:
+The agent never touches the source repo directly. Each run copies the
+repo into
+a fresh workspace and every file operation and command is confined to
+it:
 
-* LocalSandbox: subprocesses in the workspace with a scrubbed environment,
+* LocalSandbox: subprocesses in the workspace with a scrubbed
+  environment,
   a timeout and a command allowlist. Good for development.
-* DockerSandbox: each command runs in a throwaway container with no network,
-  capped CPU and memory, a read-only root filesystem, and only the workspace
+* DockerSandbox: each command runs in a throwaway container with no
+  network,
+  capped CPU and memory, a read-only root filesystem, and only the
+  workspace
   mounted. Use this for anything untrusted.
 """
 
@@ -21,22 +26,57 @@ from dataclasses import dataclass
 from pathlib import Path
 
 # Directories never copied into the workspace.
-COPY_IGNORE = shutil.ignore_patterns(".git", ".terraform", "node_modules", "__pycache__", ".cloudmod", "*.tfstate*")
+COPY_IGNORE = shutil.ignore_patterns(
+    ".git",
+    ".terraform",
+    "node_modules",
+    "__pycache__",
+    ".cloudmod",
+    "*.tfstate*",
+)
 
-# Binaries the agent may invoke in LocalSandbox. Docker mode relies on the
+# Binaries the agent may invoke in LocalSandbox. Docker mode relies on
+# the
 # container boundary instead, but still applies this list by default.
 DEFAULT_ALLOWED_COMMANDS = frozenset(
     {
-        "terraform", "tofu", "tflint", "checkov", "conftest", "kubectl", "kubeconform",
-        "cfn-lint", "helm", "yamllint", "ls", "cat", "head", "tail",
-        "grep", "wc", "diff", "jq", "yq", "echo", "true",
+        "terraform",
+        "tofu",
+        "tflint",
+        "checkov",
+        "conftest",
+        "kubectl",
+        "kubeconform",
+        "cfn-lint",
+        "helm",
+        "yamllint",
+        "ls",
+        "cat",
+        "head",
+        "tail",
+        "grep",
+        "wc",
+        "diff",
+        "jq",
+        "yq",
+        "echo",
+        "true",
     }
 )
-# Deliberately absent: interpreters (python, node, sh), find (-exec), rm, curl/wget.
+# Deliberately absent: interpreters (python, node, sh), find (-exec),
+# rm, curl/wget.
 # The agent edits files through the file tools, which are path-confined.
 
-# Env vars passed through to commands; everything else (tokens, cloud creds) is dropped.
-SAFE_ENV_KEYS = ("PATH", "HOME", "LANG", "LC_ALL", "TERM", "TF_PLUGIN_CACHE_DIR")
+# Env vars passed through to commands; everything else (tokens, cloud
+# creds) is dropped.
+SAFE_ENV_KEYS = (
+    "PATH",
+    "HOME",
+    "LANG",
+    "LC_ALL",
+    "TERM",
+    "TF_PLUGIN_CACHE_DIR",
+)
 
 MAX_OUTPUT_CHARS = 12_000
 
@@ -58,7 +98,8 @@ class CommandResult:
         return self.exit_code == 0 and not self.timed_out
 
     def render(self, limit: int = MAX_OUTPUT_CHARS) -> str:
-        out = f"$ {self.command}\nexit_code: {self.exit_code}{' (timed out)' if self.timed_out else ''}\n"
+        timed_out = " (timed out)" if self.timed_out else ""
+        out = f"$ {self.command}\nexit_code: {self.exit_code}{timed_out}\n"
         if self.stdout:
             out += f"--- stdout ---\n{self.stdout}\n"
         if self.stderr:
@@ -67,11 +108,12 @@ class CommandResult:
 
 
 def truncate(text: str, limit: int) -> str:
-    """Keep the head and tail of long output; the middle is rarely what matters."""
+    """Keep the head and tail of long output."""
     if len(text) <= limit:
         return text
     half = limit // 2
-    return f"{text[:half]}\n... [{len(text) - limit} chars truncated] ...\n{text[-half:]}"
+    cut = len(text) - limit
+    return f"{text[:half]}\n... [{cut} chars truncated] ...\n{text[-half:]}"
 
 
 class Sandbox:
@@ -87,7 +129,11 @@ class Sandbox:
         self.source = Path(source).resolve()
         if not self.source.is_dir():
             raise SandboxError(f"Source repo not found: {self.source}")
-        base = Path(workdir) if workdir else Path(tempfile.mkdtemp(prefix="cloudmod-"))
+        base = (
+            Path(workdir)
+            if workdir
+            else Path(tempfile.mkdtemp(prefix="cloudmod-"))
+        )
         self.root = (base / "workspace").resolve()
         if self.root.exists():
             shutil.rmtree(self.root)
@@ -95,9 +141,10 @@ class Sandbox:
         self.timeout = timeout
         self.allowed_commands = allowed_commands
 
-    # -- paths -------------------------------------------------------------
+    # -- paths
+    # -------------------------------------------------------------
     def resolve(self, rel_path: str) -> Path:
-        """Resolve a model-supplied path, refusing anything outside the workspace."""
+        """Resolve a model-supplied path inside the workspace."""
         rel_path = (rel_path or ".").strip()
         candidate = (self.root / rel_path.lstrip("/")).resolve()
         if candidate != self.root and self.root not in candidate.parents:
@@ -107,7 +154,8 @@ class Sandbox:
     def relative(self, path: Path) -> str:
         return str(path.relative_to(self.root)) or "."
 
-    # -- commands ----------------------------------------------------------
+    # -- commands
+    # ----------------------------------------------------------
     def check_command(self, command: str) -> None:
         if self.allowed_commands is None:
             return
@@ -121,14 +169,16 @@ class Sandbox:
             raise SandboxError(f"Could not parse command: {exc}") from exc
         if not tokens:
             raise SandboxError("Empty command")
-        # Every segment of a pipeline/chain must start with an allowed binary.
+        # Every segment of a pipeline/chain must start with an allowed
+        # binary.
         segments: list[list[str]] = [[]]
         for tok in tokens:
             if tok in ("|", "&&", "||", ";"):
                 segments.append([])
             elif tok and set(tok) <= set("<>&|;()"):
                 raise SandboxError(
-                    f"Operator '{tok}' is not allowed (no redirection or backgrounding); use write_file instead."
+                    f"Operator '{tok}' is not allowed (no redirection or "
+                    "backgrounding); use write_file instead."
                 )
             else:
                 segments[-1].append(tok)
@@ -138,7 +188,8 @@ class Sandbox:
             binary = os.path.basename(seg[0])
             if binary not in self.allowed_commands:
                 raise SandboxError(
-                    f"Command '{binary}' is not allowed. Allowed: {', '.join(sorted(self.allowed_commands))}"
+                    f"Command '{binary}' is not allowed. Allowed: "
+                    + ", ".join(sorted(self.allowed_commands))
                 )
 
     def run(self, command: str, timeout: int | None = None) -> CommandResult:
@@ -163,9 +214,13 @@ class LocalSandbox(Sandbox):
                 text=True,
                 timeout=timeout or self.timeout,
             )
-            return CommandResult(command, proc.returncode, proc.stdout, proc.stderr)
+            return CommandResult(
+                command, proc.returncode, proc.stdout, proc.stderr
+            )
         except subprocess.TimeoutExpired:
-            return CommandResult(command, 124, "", "command timed out", timed_out=True)
+            return CommandResult(
+                command, 124, "", "command timed out", timed_out=True
+            )
 
 
 class DockerSandbox(Sandbox):
@@ -182,7 +237,10 @@ class DockerSandbox(Sandbox):
     ) -> None:
         super().__init__(source, **kwargs)
         if not shutil.which("docker"):
-            raise SandboxError("docker not found on PATH; use --sandbox local or install Docker.")
+            raise SandboxError(
+                "docker not found on PATH; use --sandbox local or install "
+                "Docker."
+            )
         self.image = image
         self.cpus = cpus
         self.memory = memory
@@ -190,39 +248,70 @@ class DockerSandbox(Sandbox):
 
     def docker_argv(self, command: str) -> list[str]:
         return [
-            "docker", "run", "--rm",
-            "--network", self.network,
-            "--cpus", self.cpus,
-            "--memory", self.memory,
-            "--pids-limit", "256",
+            "docker",
+            "run",
+            "--rm",
+            "--network",
+            self.network,
+            "--cpus",
+            self.cpus,
+            "--memory",
+            self.memory,
+            "--pids-limit",
+            "256",
             "--read-only",
-            "--tmpfs", "/tmp:rw,size=256m",
-            "--security-opt", "no-new-privileges",
-            "--cap-drop", "ALL",
-            "--user", f"{os.getuid()}:{os.getgid()}" if hasattr(os, "getuid") else "1000:1000",
-            "-e", "CHECKPOINT_DISABLE=1",
-            "-e", "HOME=/tmp",
-            "-v", f"{self.root}:/workspace:rw",
-            "-w", "/workspace",
+            "--tmpfs",
+            "/tmp:rw,size=256m",
+            "--security-opt",
+            "no-new-privileges",
+            "--cap-drop",
+            "ALL",
+            "--user",
+            (
+                f"{os.getuid()}:{os.getgid()}"
+                if hasattr(os, "getuid")
+                else "1000:1000"
+            ),
+            "-e",
+            "CHECKPOINT_DISABLE=1",
+            "-e",
+            "HOME=/tmp",
+            "-v",
+            f"{self.root}:/workspace:rw",
+            "-w",
+            "/workspace",
             self.image,
-            "sh", "-c", command,
+            "sh",
+            "-c",
+            command,
         ]
 
     def run(self, command: str, timeout: int | None = None) -> CommandResult:
         self.check_command(command)
         try:
             proc = subprocess.run(
-                self.docker_argv(command), capture_output=True, text=True, timeout=timeout or self.timeout
+                self.docker_argv(command),
+                capture_output=True,
+                text=True,
+                timeout=timeout or self.timeout,
             )
-            return CommandResult(command, proc.returncode, proc.stdout, proc.stderr)
+            return CommandResult(
+                command, proc.returncode, proc.stdout, proc.stderr
+            )
         except subprocess.TimeoutExpired:
-            return CommandResult(command, 124, "", "command timed out", timed_out=True)
+            return CommandResult(
+                command, 124, "", "command timed out", timed_out=True
+            )
 
 
-def make_sandbox(kind: str, source: str | os.PathLike[str], **kwargs) -> Sandbox:
+def make_sandbox(
+    kind: str, source: str | os.PathLike[str], **kwargs
+) -> Sandbox:
     if kind == "local":
         kwargs.pop("image", None)
         return LocalSandbox(source, **kwargs)
     if kind == "docker":
         return DockerSandbox(source, **kwargs)
-    raise SandboxError(f"Unknown sandbox kind: {kind} (use 'local' or 'docker')")
+    raise SandboxError(
+        f"Unknown sandbox kind: {kind} (use 'local' or 'docker')"
+    )

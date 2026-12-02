@@ -18,3 +18,20 @@ cloudmod = "cloudmod.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["cloudmod*"]
+
+# PEP 8: 79-char lines, enforced by black (formatting) and ruff (linting).
+[tool.black]
+line-length = 79
+target-version = ["py310"]
+
+[tool.ruff]
+line-length = 79
+target-version = "py310"
+
+[tool.ruff.lint]
+# E/W: pycodestyle (PEP 8), F: pyflakes, I: isort, N: pep8-naming,
+# B: bugbear, UP: pyupgrade, D2/D3/D4xx subset: docstring layout.
+select = ["E", "W", "F", "I", "N", "B", "UP"]
+
+[tool.ruff.lint.pycodestyle]
+max-doc-length = 72
