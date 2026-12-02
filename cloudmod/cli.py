@@ -35,6 +35,14 @@ def _print_event(kind: str, data: dict[str, Any]) -> None:
         hint = args.get("path") or args.get("command") or args.get("pattern")
         hint = f" {hint}" if hint else ""
         print(f"       -> {data['name']}{hint}")
+    elif kind == "tool_result" and data["name"] in ("validate", "finish"):
+        # Surface what the gate rejected; passing runs stay quiet.
+        lines = data["output"].splitlines()
+        for i, line in enumerate(lines):
+            if line.startswith("[FAILED]"):
+                print(f"            {line}")
+                if i + 1 < len(lines) and lines[i + 1].startswith("    "):
+                    print(f"            {lines[i + 1].strip()[:100]}")
 
 
 def _save_run(

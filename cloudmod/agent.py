@@ -253,6 +253,10 @@ class Agent:
                             "seconds": round(elapsed, 3),
                         }
                     )
+                    self.on_event(
+                        "tool_result",
+                        {"step": step, "name": tc.name, "output": output},
+                    )
                     self.messages.append(
                         {
                             "role": "tool",
